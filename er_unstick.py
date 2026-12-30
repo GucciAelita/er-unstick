@@ -20,14 +20,15 @@ import time
 
 WINDOWS = os.name == "nt"
 HOME = os.path.expanduser("~")
+INVOKER = None  # the real user, when started through sudo
+if not WINDOWS and os.geteuid() == 0 and os.environ.get("SUDO_USER", "root") != "root":
+    import pwd
+    INVOKER = pwd.getpwnam(os.environ["SUDO_USER"])
+    HOME = INVOKER.pw_dir
 if WINDOWS:
     DATA = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "er-unstick")
-    SAVES = os.path.join(os.environ.get("APPDATA", HOME), "EldenRing", "*", "ER0000.co2")
 else:
     DATA = os.path.join(HOME, ".local/share/er-unstick")
-    SAVES = os.path.join(
-        HOME, ".local/share/Steam/steamapps/compatdata/1245620/pfx/drive_c/users/"
-        "steamuser/AppData/Roaming/EldenRing/*/ER0000.co2")
 KEEP_BACKUPS = 10
 
 ROUNDTABLE_MAP = bytes([0, 0, 10, 11])   # m11_10_00_00
@@ -124,15 +125,48 @@ def find_global(blocks, name):
     return targets[0]
 
 
+def drop_privileges():
+    """Under sudo, go back to the real user before touching any of their files."""
+    if not INVOKER or os.geteuid() != 0:
+        return
+    os.initgroups(INVOKER.pw_name, INVOKER.pw_gid)
+    os.setgid(INVOKER.pw_gid)
+    os.setuid(INVOKER.pw_uid)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{INVOKER.pw_uid}/bus"
+
+
+def save_files():
+    """Seamless Co-op saves, in every Steam library we can find."""
+    if WINDOWS:
+        return glob.glob(os.path.join(os.environ.get("APPDATA", HOME), "EldenRing", "*", "ER0000.co2"))
+    roots = [os.path.join(HOME, p) for p in (
+        ".local/share/Steam", ".steam/steam",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam")]
+    for root in list(roots):
+        try:
+            with open(os.path.join(root, "steamapps/libraryfolders.vdf"), errors="replace") as f:
+                roots += re.findall(r'"path"\s+"([^"]+)"', f.read())
+        except OSError:
+            pass
+    found = {}
+    for root in roots:
+        pattern = os.path.join(
+            glob.escape(root), "steamapps/compatdata/1245620/pfx/drive_c/users/"
+            "steamuser/AppData/Roaming/EldenRing/*/ER0000.co2")
+        for save in glob.glob(pattern):
+            found[os.path.realpath(save)] = save
+    return list(found.values())
+
+
 def backup_saves():
     folder = os.path.join(DATA, "backups")
     os.makedirs(folder, exist_ok=True)
-    saves = glob.glob(SAVES)
+    saves = save_files()
     if not saves:
         raise Stop("No save file found to back up, so nothing was changed.")
-    for save in saves:
+    for number, save in enumerate(saves):
         who = os.path.basename(os.path.dirname(save))
-        shutil.copy2(save, os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}_{who}.co2"))
+        shutil.copy2(save, os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}_{who}_{number}.co2"))
     for old in sorted(glob.glob(folder + "/*.co2"))[:-KEEP_BACKUPS]:
         os.remove(old)
 
@@ -157,6 +191,7 @@ def main(check):
         raise Stop("Seamless Co-op is not loaded, so I will not touch the game.")
 
     mem = Memory(game, writable=not check)
+    drop_privileges()  # the memory handle stays open
     _, blocks = read_image(mem)
     where = {name: find_global(blocks, name) for name in PATTERNS}
     game_man = mem.pointer(where["GameMan"])
@@ -199,8 +234,15 @@ if __name__ == "__main__":
     try:
         main("--check" in sys.argv[1:])
     except Stop as e:
+        drop_privileges()
         say(str(e))
         sys.exit(1)
+    except PermissionError:
+        drop_privileges()
+        say("Not allowed to access the game. On Arch and similar systems, "
+            "run it with: sudo er-unstick")
+        sys.exit(1)
     except (OSError, struct.error) as e:
+        drop_privileges()
         say(f"Failed: {e}. If the game misbehaves, restart it.")
         sys.exit(1)

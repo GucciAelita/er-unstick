@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Elden Ring Unstick
+Comment=Free a stuck Seamless Co-op loading screen
+Exec=er-unstick-menu
+Icon=applications-games
+Terminal=true
+Categories=Game;

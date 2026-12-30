@@ -21,6 +21,20 @@ To test without changing anything, run `py er_unstick.py --check` while in game.
     python3 er_unstick.py --check
     python3 er_unstick.py
 
+## Arch Linux
+
+    git clone https://github.com/GucciAelita/er-unstick
+    cd er-unstick/arch
+    makepkg -si
+
+Then, while stuck, run `sudo er-unstick` or open **Elden Ring Unstick** from the
+application menu. `sudo er-unstick --check` only reads.
+
+Arch normally only lets a program access another program's memory with `sudo`
+(`kernel.yama.ptrace_scope=1`). The tool drops root as soon as it has the game
+open, before it writes any files. The menu entry asks for `sudo` only when your
+system needs it. You do not need to change that system setting.
+
 ## What it does
 
 - Sets the current map to Roundtable Hold and the last grace to Church of Elleh.

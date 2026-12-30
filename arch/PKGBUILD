@@ -1,0 +1,28 @@
+pkgname=er-unstick-git
+pkgver=0
+pkgrel=1
+pkgdesc="Free a stuck Elden Ring Seamless Co-op loading screen"
+arch=('any')
+url="https://github.com/GucciAelita/er-unstick"
+license=('MIT')
+depends=('python' 'sudo')
+makedepends=('git')
+optdepends=('libnotify: desktop notifications')
+provides=('er-unstick')
+conflicts=('er-unstick')
+source=("er-unstick::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd er-unstick
+  printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+package() {
+  cd er-unstick
+  install -Dm644 -t "$pkgdir/usr/lib/er-unstick" er_unstick.py common.py backend_linux.py
+  install -Dm755 arch/er-unstick "$pkgdir/usr/bin/er-unstick"
+  install -Dm755 arch/er-unstick-menu "$pkgdir/usr/bin/er-unstick-menu"
+  install -Dm644 -t "$pkgdir/usr/share/applications" arch/er-unstick.desktop
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
+}
